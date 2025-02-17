@@ -13,6 +13,7 @@ from django.core.paginator import Paginator
 from django.conf import settings
 import json
 from django.db.models import F ,Sum, IntegerField, Case, When, TimeField , Func , ExpressionWrapper ,CharField ,Q,Value,Count
+from django.db.models.functions import Cast
 
 class RegisterIVRDropView(APIView):
     def get(self, request):
@@ -20,7 +21,6 @@ class RegisterIVRDropView(APIView):
         end_date = request.GET.get('end_date') 
         page_number = int(request.GET.get('page_number', 1)) 
         page_size = int(request.GET.get('page_size', 10))  
-        offset = (page_number - 1) * page_size
 
         start_date = datetime.strptime(start_date, "%Y-%m-%d") if start_date else None
         end_date = datetime.strptime(end_date, "%Y-%m-%d") if end_date else None
@@ -33,6 +33,11 @@ class RegisterIVRDropView(APIView):
         if start_date >= end_date:
             return JsonResponse({"error": "start_date must be earlier than end_date."}, status=400)
 
+        selectedQueue = request.GET.getlist('queue')
+        # Validation: Ensure at least one item is selected
+        # if not selectedQueue:
+        #     return JsonResponse({'error': 'At least one Queue/Skill must be selected'}, status=400)
+        
         ## get VQ for campaigns
         virtualQueues = get_campaigns(request)
         data = json.loads(virtualQueues.content)
@@ -47,52 +52,48 @@ class RegisterIVRDropView(APIView):
         if start_date and end_date:
             start_timestamp = int(datetime.strptime(request.GET.get('start_date'), '%Y-%m-%d').timestamp())
             end_timestamp = int(datetime.strptime(request.GET.get('end_date'), '%Y-%m-%d').timestamp())
-            with connection.cursor() as cursor:
+            
+            queryset = QueueLog.objects.filter(
+                time_id__range=(start_timestamp, end_timestamp),
+                # queue__in=data['campaigns'],
+                event__in=['IVRDROP'],
+                arg3__in=data['dnis'],
+                arg2__in=data['client_id']
+            ).annotate(
+                phone=F('arg4'),
+                status=F('event'),
+                call_date=Cast(Func(F('time_id'),Value('%Y-%m-%d %H:%i:%s'),function='FROM_UNIXTIME'),output_field=CharField()),
+                call_duration=F('arg1'),
+                duration=F('arg1')
+            ).values(
+                'phone', 'time_id','call_date', 'duration', 'queue', 'status','call_duration','duration'
+            ).order_by('time_id')
 
-                # Fetch the total count
-                cursor.execute("""
-                    SELECT COUNT(*) as total_count
-                    FROM queue_log 
-                    WHERE time_id BETWEEN %s and %s
-                        AND event = 'IVRDROP' AND arg2 IN(%s) AND arg3 IN %s
-                """, [
-                    start_timestamp, end_timestamp  ,data['client_id'], data['dnis']
-                ])
-                total_records = cursor.fetchone()[0]
-                # Calculate total pages and the current offset
-                total_pages = math.ceil(total_records / page_size)
-                offset = (page_number - 1) * page_size
-                ## end count
+            if selectedQueue:
+                queryset = queryset.filter(queue__in=data['campaigns'])
+            
+            # Apply pagination
+            paginator = Paginator(queryset, page_size)  # `page_size` is the number of items per page
+            page_obj = paginator.get_page(page_number)  # `page_number` is the current page number
 
-                ## get all counts 
-                cursor.execute("""
-                        SELECT queue_log.* ,date_format(from_unixtime(time_id), "%%Y-%%m-%%d %%H:%%i:%%s") as formatted_time_id
-                        FROM queue_log WHERE  
-                        time_id BETWEEN %s and %s  
-                        AND event = 'IVRDROP' AND arg2 IN(%s) AND arg3 IN %s
-                        LIMIT %s OFFSET %s
-                    """, [start_timestamp, end_timestamp , data['client_id'], data['dnis'],
-                            page_size, offset])
-                rows = cursor.fetchall()
-    
-                columns = [col[0] for col in cursor.description]
-                data = [dict(zip(columns, row)) for row in rows]
-                # Close the connection
-                cursor.close()
-                connection.close()
-                serializer = QueueLogSerializer(data, many=True)
-                return Response({
-                                    "message":"Listing for IVR DROP.",
-                                    "pagination": {
-                                        "current_page": page_number,
-                                        "page_size": page_size,
-                                        "total_pages": total_pages,
-                                        "total_records": total_records,
-                                        "has_next": page_number < total_pages,
-                                        "has_previous": page_number > 1
-                                    },
-                                    "data":serializer.data,
-                                }, status=200)
+            # Results for the current page
+            results = list(page_obj)
+ 
+            # Pagination details
+            pagination_info = {
+                'total_items': paginator.count,
+                'total_pages': paginator.num_pages,
+                'current_page': page_obj.number,
+                'has_next': page_obj.has_next(),
+                'has_previous': page_obj.has_previous(),
+            }
+
+            return Response({
+                                "message":"Listing for IVR DROP.",
+                                "pagination": pagination_info,
+                                "data":results,
+                            }, status=200)
+            
         else:
             return Response({"error": "Start and end dates are required"}, status=400)
 
@@ -100,13 +101,9 @@ class RegisterIVRDropView(APIView):
 class IVRDropCallsGraphView(APIView):
     def get(self, request):
         no_of_intervals = []
-        QRY = []  # Use a list to build the query parts
-
         no_of_interval = int(request.GET.get('no_of_interval', 0)) #Get no_of_interval from request
         interval = int(request.GET.get('interval', 0)) #Get interval from request
-        campaign_str = request.GET.get('campaign')
-        campaign = campaign_str.split(',') if campaign_str else []
-
+        
         start_date = request.GET.get('start_date') 
         end_date = request.GET.get('end_date') 
         start_date = datetime.strptime(start_date, "%Y-%m-%d") if start_date else None
@@ -122,7 +119,11 @@ class IVRDropCallsGraphView(APIView):
         if not all([no_of_interval, interval ]):
             return JsonResponse({'error': 'Missing required parameters'}, status=400)
 
-
+        selectedQueue = request.GET.getlist('queue')
+        # Validation: Ensure at least one item is selected
+        # if not selectedQueue:
+        #     return JsonResponse({'error': 'At least one Queue/Skill must be selected'}, status=400)
+        
         ## get VQ for campaigns
         virtualQueues = get_campaigns(request)
         dataCampaigns = json.loads(virtualQueues.content)
@@ -169,6 +170,9 @@ class IVRDropCallsGraphView(APIView):
                 arg2__in=dataCampaigns['client_id'],
             )
 
+            if selectedQueue:
+                queryset = queryset.filter(queue__in=dataCampaigns['campaigns'])
+                
             # # Annotate with conditional sums
             for idx, condition in enumerate(interval_conditions):
                 start, end = interval_start_end[idx]  # Proper unpacking of interval range
@@ -202,11 +206,10 @@ def get_campaigns(request):
         client=request.GET.get('clients'),
         active='Y'
     )
-
     # Additional filter if 'queue' is provided and not 'all'
-    queue = request.GET.get('queue', '')
-    if queue != 'all' and queue != '':
-        res_campaigns_query = res_campaigns_query.filter(virtual_queue=queue)
+    queue =request.GET.getlist('queue')
+    if not any(str(item).lower() == 'all' for item in queue) and queue:
+        res_campaigns_query = res_campaigns_query.filter(virtual_queue__in=queue)
 
     # Convert query results into an array
     campaigns = [res_campaign.queue for res_campaign in res_campaigns_query]

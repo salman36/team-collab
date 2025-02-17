@@ -19,13 +19,8 @@ class FetchLeadsReportView(APIView):
     def get(self, request):
         start_date = request.GET.get('start_date') 
         end_date = request.GET.get('end_date') 
-        disposition = request.GET.get('disposition') 
-
-        duration = get_int_from_request(request, 'duration')
+    
         lead_id = get_int_from_request(request, 'lead_id')
-        agent = get_int_from_request(request, 'agent')
-        cli = get_int_from_request(request, 'cli')
-
         page_number = int(request.GET.get('page_number', 1)) 
         page_size = int(request.GET.get('page_size', 10))  
 
@@ -48,6 +43,10 @@ class FetchLeadsReportView(APIView):
         if call_type.upper() not in allowed_call_types: #case insensitive check
             return JsonResponse({'error': 'Invalid call_type. Allowed values are INBOUND and MANUAL.'}, status=400)
 
+        selectedQueue = request.GET.getlist('queue')
+        # Validation: Ensure at least one item is selected
+        if not selectedQueue:
+            return JsonResponse({'error': 'At least one Queue/Skill must be selected'}, status=400)
         ## get VQ for campaigns
         virtualQueues = get_campaigns(request)
         data = json.loads(virtualQueues.content)
@@ -65,42 +64,72 @@ class FetchLeadsReportView(APIView):
         if start_date and end_date:
             start_timestamp = int(datetime.strptime(request.GET.get('start_date'), '%Y-%m-%d').timestamp())
             end_timestamp = int(datetime.strptime(request.GET.get('end_date'), '%Y-%m-%d').timestamp())
-
-            queryset = AgentLogOutbound.objects.raw("""
-                SELECT a.lead_id, a.time_id, a.manual_id, COUNT(*) AS cnt,
-                    SUM(b.end_epoch - b.start_epoch) AS total_call_duration,
-                    SUM(b.length_in_sec) AS total_talk_time,
-                    date_format(from_unixtime(a.time_id), "%%Y-%%m-%%d %%H:%%i:%%s") as formatted_time_id,
-                    a.user, GROUP_CONCAT(DISTINCT b.extension) AS cli,
-                    b.extension, a.status AS diposition,
-                    GROUP_CONCAT(b.dial_status), b.dial_status,
-                    a.time_spent, b.campaign_name, a.campaign , b.recording_id,a.id
-                FROM agent_log_outbound AS a
-                LEFT JOIN manual_recording_log AS b
-                    ON a.lead_id = b.lead_id AND a.manual_id = b.manual_id
-                WHERE a.time_id BETWEEN %s AND %s
-                    AND a.status NOT LIKE %s
-                GROUP BY a.manual_id
-                ORDER BY a.id ASC
-            """, [start_timestamp, end_timestamp,   "%lock%"])
+            
+            # Fetch the leads based on the agent type
+            agent = request.GET.get('agent' , '')
+            if agent:  # Ensure `agent` is not empty
+                agent_list = agent.split(',')  # Convert to a list
+                agent_list = [int(i) for i in agent_list if i.isdigit()]  # Convert to integers safely
+            
+                if len(agent_list) > 0:  # Check if the list has elements
+                    queryset = AgentLogOutbound.objects.raw("""
+                        SELECT a.lead_id, a.time_id, a.manual_id, COUNT(*) AS cnt,
+                            SUM(b.end_epoch - b.start_epoch) AS total_call_duration,
+                            SUM(b.length_in_sec) AS total_talk_time,
+                            date_format(from_unixtime(a.time_id), "%%Y-%%m-%%d %%H:%%i:%%s") as formatted_time_id,
+                            a.user, GROUP_CONCAT(DISTINCT b.extension) AS cli,
+                            b.extension, a.status AS diposition,
+                            GROUP_CONCAT(b.dial_status), b.dial_status,
+                            a.time_spent, b.campaign_name, a.campaign , b.recording_id,a.id
+                        FROM agent_log_outbound AS a
+                        LEFT JOIN manual_recording_log AS b
+                            ON a.lead_id = b.lead_id AND a.manual_id = b.manual_id
+                        WHERE a.time_id BETWEEN %s AND %s
+                            AND a.status NOT LIKE %s AND a.campaign in %s
+                            AND a.user IN %s
+                        GROUP BY a.manual_id
+                        ORDER BY a.id ASC
+                    """, [start_timestamp, end_timestamp,   "%lock%", data['skills'] , agent_list])
+                else:
+                    return Response({"error": "Plase Send Valid Agent Extension ex: 1002,1003 "}, status=400)
+                    
+            else:
+                queryset = AgentLogOutbound.objects.raw("""
+                    SELECT a.lead_id, a.time_id, a.manual_id, COUNT(*) AS cnt,
+                        SUM(b.end_epoch - b.start_epoch) AS total_call_duration,
+                        SUM(b.length_in_sec) AS total_talk_time,
+                        date_format(from_unixtime(a.time_id), "%%Y-%%m-%%d %%H:%%i:%%s") as formatted_time_id,
+                        a.user, GROUP_CONCAT(DISTINCT b.extension) AS cli,
+                        b.extension, a.status AS diposition,
+                        GROUP_CONCAT(b.dial_status), b.dial_status,
+                        a.time_spent, b.campaign_name, a.campaign , b.recording_id,a.id
+                    FROM agent_log_outbound AS a
+                    LEFT JOIN manual_recording_log AS b
+                        ON a.lead_id = b.lead_id AND a.manual_id = b.manual_id
+                    WHERE a.time_id BETWEEN %s AND %s
+                        AND a.status NOT LIKE %s AND a.campaign in %s
+                    GROUP BY a.manual_id
+                    ORDER BY a.id ASC
+                """, [start_timestamp, end_timestamp,   "%lock%", data['skills']])
            
             # Convert RawQuerySet results into a list of dictionaries manually
             results = [
                 {
-                    "lead_id": row.lead_id,
-                    "time_id": row.time_id,
-                    "manual_id": row.manual_id,
+                    "leadId": row.lead_id,
+                    "manualId": row.manual_id,
+                    "cli": row.cli,
+                    "skill": row.campaign,
+                    "campaign_name": row.campaign_name,
                     "cnt": row.cnt,
-                    "total_call_duration": row.total_call_duration,
-                    "total_talk_time": row.total_talk_time,
-                    "formatted_time_id": row.formatted_time_id,
+                    "totalCallDuration": get_time(row.total_call_duration),
+                    "totalTalkTime": get_time(row.total_talk_time),
+                    "fetchTime": row.formatted_time_id,
+                    "wrapUpTime":get_time(row.time_spent - row.total_talk_time) if (row.time_spent - row.total_talk_time) else "00:00:00",
                     "user": row.user,
                     "diposition": row.diposition,
                     "dial_status": row.dial_status,
-                    "time_spent": row.time_spent,
-                    "campaign_name": row.campaign_name,
-                    "campaign": row.campaign,
-                    "recording_id": row.recording_id,
+                    "timeSpent": get_time(row.time_spent),
+                    "recordingId": row.recording_id,
                     "id": row.id,
                 }
                 for row in queryset
@@ -134,9 +163,9 @@ def get_campaigns(request):
     )
 
     # Additional filter if 'queue' is provided and not 'all'
-    queue = request.GET.get('queue', '')
-    if queue != 'all' and queue != '':
-        res_campaigns_query = res_campaigns_query.filter(virtual_queue=queue)
+    queue =request.GET.getlist('queue')
+    if not any(str(item).lower() == 'all' for item in queue) and queue:
+        res_campaigns_query = res_campaigns_query.filter(virtual_queue__in=queue)
 
     # Convert query results into an array
     campaigns = [res_campaign.queue for res_campaign in res_campaigns_query]
@@ -190,3 +219,18 @@ class TimeDiff(Func):
     arity = 1
     output_field = TimeField()
 
+def get_time(seconds, with_hour=True):
+    # Calculate hours, minutes, and seconds
+    hr = seconds // 3600
+    min = (seconds % 3600) // 60
+    sec = seconds % 60
+
+    # Reset hours to 0 if it equals 24
+    if hr == 24:
+        hr = 0
+
+    # Format the time components with leading zeros
+    if with_hour:
+        return f"{hr:02}:{min:02}:{sec:02}"
+    else:
+        return f"{min:02}:{sec:02}"

@@ -129,6 +129,50 @@ class ccmCampaigns(models.Model):
             db_table = 'ccm_campaigns'
             managed = False
 
+
+class CcmCampaignMember(models.Model):
+    uniqueid = models.AutoField(primary_key=True)
+    membername = models.CharField(max_length=40, blank=True, null=True)
+    queue_name = models.CharField(max_length=128, blank=True, null=True)
+    interface = models.CharField(max_length=128, blank=True, null=True)
+    penalty = models.IntegerField(default=0)
+    paused = models.BooleanField(default=False)
+    full_name = models.CharField(max_length=100, blank=True, null=True)
+    staff_time = models.IntegerField(default=0)
+    extension = models.IntegerField(blank=True, null=True)
+    event_time = models.IntegerField(default=0)
+    status = models.CharField(max_length=100, blank=True, null=True)
+    dial_mode = models.CharField(max_length=30, blank=True, null=True)
+    server_ip = models.CharField(max_length=100, blank=True, null=True)
+    calls_offered_in = models.IntegerField(default=0)
+    calls_answered = models.IntegerField(default=0)
+    calls_ignored = models.IntegerField(default=0)
+    calls_hold_in = models.IntegerField(default=0)
+    aux_reason = models.CharField(max_length=100, blank=True, null=True)
+    total_talk_time = models.IntegerField(default=0)
+    total_aux_time = models.IntegerField(default=0)
+    total_acw_time = models.IntegerField(default=0)
+    total_hold_time_in = models.IntegerField(default=0)
+    total_transfer_calls_in = models.IntegerField(default=0)
+    no_of_sessions = models.IntegerField(default=0)
+    last_login_time = models.IntegerField(default=0)
+    calls_ringing_time = models.IntegerField(default=0)
+    calls_ignore_time_in = models.IntegerField(default=0)
+    reg_ip = models.CharField(max_length=30, blank=True, null=True)
+    active = models.CharField(max_length=1, choices=[('Y', 'Yes'), ('N', 'No')], default='Y')
+    aux_id = models.IntegerField(default=0)
+    login_id = models.IntegerField(default=0)
+    client_campaign_id = models.IntegerField(blank=True, null=True)
+    client_id = models.IntegerField(blank=True, null=True)
+    ccm_campaign_id = models.IntegerField(blank=True, null=True)
+    remote_number = models.CharField(max_length=255, blank=True, null=True)
+    is_remote = models.BooleanField(default=False)
+    auto_unwrap_time = models.PositiveSmallIntegerField(default=1000)
+
+    class Meta:
+        db_table = 'ccm_campaign_members'
+        unique_together = (('queue_name', 'interface'),)
+
 class ManualCallsRecording(models.Model):
     
     recording_id = models.AutoField(primary_key=True)
@@ -524,7 +568,8 @@ class AgentCallLog(models.Model):
     evaluated_by = models.IntegerField(null=True, blank=True)
     evaluation_time = models.PositiveIntegerField(null=True, blank=True) # Use PositiveIntegerField
     is_evaluated = models.BooleanField(default=False) # Use BooleanField
-    comments = models.TextField(null=True, blank=True)
+    transcript = models.TextField(null=True, blank=True)
+    is_transcribed = models.BooleanField(null=True, blank=True)  # tinyint(1) becomes BooleanField
 
     class Meta:
         db_table = 'agent_call_log'  
@@ -578,3 +623,71 @@ class AgentBreak(models.Model):
     class Meta:
         managed = False
         db_table = 'agentBreaks'
+        
+        
+class CampaignShowDisposition(models.Model):
+    Campaign_id = models.CharField(max_length=50, primary_key=True)
+    status = models.CharField(max_length=255, null=True, blank=True)
+    display = models.CharField(max_length=1, choices=[('Y', 'Yes'), ('N', 'No')], default='Y')
+    crm_display = models.CharField(max_length=1, choices=[('Y', 'Yes'), ('N', 'No')], default='Y')
+    category = models.CharField(max_length=50, null=True, blank=True)
+    finalized = models.CharField(max_length=1, choices=[('Y', 'Yes'), ('N', 'No')], default='N')
+    is_callback = models.CharField(max_length=1, choices=[('Y', 'Yes'), ('N', 'No')], default='N')
+    is_personal_callback = models.CharField(max_length=1, choices=[('Y', 'Yes'), ('N', 'No')], default='N')
+    is_voice = models.CharField(max_length=1, choices=[('N', 'No'), ('Y', 'Yes')], default='Y')
+    is_nonvoice = models.CharField(max_length=1, choices=[('N', 'No'), ('Y', 'Yes')], default='N')
+
+    class Meta:
+        db_table = 'campaign_show_disposition'
+        indexes = [
+            models.Index(fields=['Campaign_id'], name='idx_campaign'),
+            models.Index(fields=['status'], name='status'),
+        ]
+        
+class ClientCampaign(models.Model):
+    YES_NO_CHOICES = [
+        ('Y', 'Yes'),
+        ('N', 'No')
+    ]
+    
+    client_id = models.IntegerField(null=True, db_index=True)
+    campaign_name = models.CharField(max_length=250, null=True, db_index=True)
+    campaign_type = models.CharField(max_length=64, null=True)
+    active = models.CharField(max_length=1, choices=YES_NO_CHOICES, null=True)
+    show_voip = models.CharField(max_length=1, choices=YES_NO_CHOICES, default='Y')
+
+    class Meta:
+        db_table = 'client_campaigns'
+        
+class ClientsRecordingLog(models.Model):
+    recording_id = models.IntegerField(null=True, blank=True)
+    phone_number = models.CharField(max_length=50, null=True, blank=True)
+    lead_id = models.IntegerField(null=True, blank=True)
+    skill = models.CharField(max_length=100, null=True, blank=True)
+    recording_type = models.CharField(max_length=50, null=True, blank=True)
+    created_at = models.IntegerField(null=True, blank=True)
+    created_by = models.IntegerField(null=True, blank=True)
+    action = models.CharField(max_length=100, null=True, blank=True)
+
+    class Meta:
+        db_table = 'clients_recording_logs'
+
+
+class RecordingTempFile(models.Model):
+    id = models.AutoField(primary_key=True)
+    mpd_file_path = models.CharField(max_length=165)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    user_id = models.IntegerField()
+    mpd_file_deleted = models.CharField(max_length=1, choices=[('Y', 'Yes'), ('N', 'No')], default='N')
+    skill = models.CharField(max_length=128)
+    type = models.CharField(max_length=45)
+    agent = models.CharField(max_length=128)
+    caller_id = models.CharField(max_length=128)
+    call_id = models.CharField(max_length=128)
+    rec_file_name = models.TextField()
+    enc_pass = models.CharField(max_length=45)
+    play_url = models.TextField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'recording_temp_files'
