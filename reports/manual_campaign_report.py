@@ -14,12 +14,13 @@ from django.db.models.functions import Length
 
 class ManualCampaignReportView(APIView):
     def get(self, request):
-        start_date = request.GET.get('start_date') 
-        end_date = request.GET.get('end_date') 
+    
         groupOndate = get_int_from_request(request, 'groupOndate')
 
-        start_date = datetime.strptime(start_date, "%Y-%m-%d") if start_date else None
-        end_date = datetime.strptime(end_date, "%Y-%m-%d") if end_date else None
+        start_date = request.GET.get('start_date') + ' 00:00:00'
+        end_date = request.GET.get('end_date') + ' 23:59:59'
+        start_date = datetime.strptime(start_date, "%Y-%m-%d %H:%M:%S") if start_date else None
+        end_date = datetime.strptime(end_date, "%Y-%m-%d %H:%M:%S") if end_date else None
 
         # Check if both dates are provided
         if not start_date or not end_date:
@@ -45,7 +46,8 @@ class ManualCampaignReportView(APIView):
 
         if start_date and end_date:
             start_timestamp = int(datetime.strptime(request.GET.get('start_date'), '%Y-%m-%d').timestamp())
-            end_timestamp = int(datetime.strptime(request.GET.get('end_date'), '%Y-%m-%d').timestamp())
+            #end_timestamp = int(datetime.strptime(request.GET.get('end_date'), '%Y-%m-%d').timestamp())
+            end_timestamp = int(datetime.strptime(request.GET.get('end_date')+ ' 23:59:59', '%Y-%m-%d %H:%M:%S').timestamp())
 
             resultData = outboundCampaignSummary(start_timestamp , end_timestamp ,data['skills'] ,groupOndate )
             dataResult = json.loads(resultData.content)

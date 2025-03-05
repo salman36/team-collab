@@ -20,14 +20,15 @@ from django.db.models.functions import  Ceil,Cast
 
 class ManualCallsReportView(APIView):
     def get(self, request):
-        start_date = request.GET.get('start_date') 
-        end_date = request.GET.get('end_date') 
+
         dial_status = request.GET.get('dial_status') 
         page_number = int(request.GET.get('page_number', 1)) 
         page_size = int(request.GET.get('page_size', 10))  
 
-        start_date = datetime.strptime(start_date, "%Y-%m-%d") if start_date else None
-        end_date = datetime.strptime(end_date, "%Y-%m-%d") if end_date else None
+        start_date = request.GET.get('start_date') + ' 00:00:00'
+        end_date = request.GET.get('end_date') + ' 23:59:59'
+        start_date = datetime.strptime(start_date, "%Y-%m-%d %H:%M:%S") if start_date else None
+        end_date = datetime.strptime(end_date, "%Y-%m-%d %H:%M:%S") if end_date else None
 
         # Check if both dates are provided
         if not start_date or not end_date:
@@ -56,7 +57,9 @@ class ManualCallsReportView(APIView):
 
         if start_date and end_date:
             start_timestamp = int(datetime.strptime(request.GET.get('start_date'), '%Y-%m-%d').timestamp())
-            end_timestamp = int(datetime.strptime(request.GET.get('end_date'), '%Y-%m-%d').timestamp())
+            #end_timestamp = int(datetime.strptime(request.GET.get('end_date'), '%Y-%m-%d').timestamp())
+            end_timestamp = int(datetime.strptime(request.GET.get('end_date')+ ' 23:59:59', '%Y-%m-%d %H:%M:%S').timestamp())
+            
             # Filter and annotate the query
             queryset = ManualCallsRecording.objects.filter(
                 start_epoch__range=(start_timestamp, end_timestamp),

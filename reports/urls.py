@@ -12,7 +12,9 @@ from .campaign_summary_report import CampaignSummaryReportView
 from .client_campaigns import ClientCampaignView
 from .lead_fetch_report import FetchLeadsReportView
 from .campaign_summary_report_api import CampaignSummaryReportAPIView
+from .agent_calculations import AgentCalculationsView
 
+# JWT Authentication Middleware
 from django.utils.decorators import decorator_from_middleware
 from TeamCollab.middleware import JWTAuthenticationMiddleware
 
@@ -40,4 +42,5 @@ urlpatterns = [
     path('campaign_summary_report/', CampaignSummaryReportView.as_view(), name='campaign_summary_report'),
     path('campaign_summary_report_api/', CampaignSummaryReportAPIView.as_view(), name='campaign_summary_report_api'),
     path('lead_fetch_report/', FetchLeadsReportView.as_view(), name='lead_fetch_report'),
+    path('agent_calculations/', AgentCalculationsView.as_view(), name='agent_calculations'),
 ]

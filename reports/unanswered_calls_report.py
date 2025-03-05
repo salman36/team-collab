@@ -20,14 +20,15 @@ from django.db.models.functions import Cast
 
 class UnAnsweredCallsView(APIView):
     def get(self, request):
-        start_date = request.GET.get('start_date') 
-        end_date = request.GET.get('end_date') 
+         
         page_number = int(request.GET.get('page_number', 1)) 
         page_size = int(request.GET.get('page_size', 10))  
         offset = (page_number - 1) * page_size
 
-        start_date = datetime.strptime(start_date, "%Y-%m-%d") if start_date else None
-        end_date = datetime.strptime(end_date, "%Y-%m-%d") if end_date else None
+        start_date = request.GET.get('start_date') + ' 00:00:00'
+        end_date = request.GET.get('end_date') + ' 23:59:59'
+        start_date = datetime.strptime(start_date, "%Y-%m-%d %H:%M:%S") if start_date else None
+        end_date = datetime.strptime(end_date, "%Y-%m-%d %H:%M:%S") if end_date else None
 
         # Check if both dates are provided
         if not start_date or not end_date:
@@ -55,9 +56,9 @@ class UnAnsweredCallsView(APIView):
 
         if start_date and end_date:
             start_timestamp = int(datetime.strptime(request.GET.get('start_date'), '%Y-%m-%d').timestamp())
-            end_timestamp = int(datetime.strptime(request.GET.get('end_date'), '%Y-%m-%d').timestamp())
-                # Filter and annotate the query
-       
+            end_timestamp = int(datetime.strptime(request.GET.get('end_date')+ ' 23:59:59', '%Y-%m-%d %H:%M:%S').timestamp())
+            
+            # Filter and annotate the query
             queryset = QueueLog.objects.filter(
                 time_id__range=(start_timestamp, end_timestamp),
                 queue__in=data['campaigns'],
@@ -106,10 +107,12 @@ class UnAnsweredCallsGraphView(APIView):
         # campaign_str = request.GET.get('campaign')
         # campaign = campaign_str.split(',') if campaign_str else []
 
-        start_date = request.GET.get('start_date') 
-        end_date = request.GET.get('end_date') 
-        start_date = datetime.strptime(start_date, "%Y-%m-%d") if start_date else None
-        end_date = datetime.strptime(end_date, "%Y-%m-%d") if end_date else None
+        start_date = request.GET.get('start_date') + ' 00:00:00'
+        end_date = request.GET.get('end_date') + ' 23:59:59'
+        start_date = datetime.strptime(start_date, "%Y-%m-%d %H:%M:%S") if start_date else None
+        end_date = datetime.strptime(end_date, "%Y-%m-%d %H:%M:%S") if end_date else None
+        
+ 
         # Check if both dates are provided
         if not start_date or not end_date:
             return JsonResponse({"error": "Both start_date and end_date must be provided."}, status=400)
@@ -135,8 +138,9 @@ class UnAnsweredCallsGraphView(APIView):
         
         if start_date and end_date:
             start_timestamp = int(datetime.strptime(request.GET.get('start_date'), '%Y-%m-%d').timestamp())
-            end_timestamp = int(datetime.strptime(request.GET.get('end_date'), '%Y-%m-%d').timestamp())
-
+            #end_timestamp = int(datetime.strptime(request.GET.get('end_date'), '%Y-%m-%d').timestamp())
+            end_timestamp = int(datetime.strptime(request.GET.get('end_date')+ ' 23:59:59', '%Y-%m-%d %H:%M:%S').timestamp())
+            
             no_of_intervals = []
             interval_conditions = []
             interval_start_end = []
