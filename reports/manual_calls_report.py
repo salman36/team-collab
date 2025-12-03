@@ -14,9 +14,9 @@ from django.conf import settings
 from django.db.models import F ,Sum, IntegerField, Case, When , TimeField , Func , ExpressionWrapper ,CharField ,Q,Value,Count
 import json
 from django.db.models.functions import  Ceil,Cast
+from .utils import export_to_csv ,export_to_pdf_xhtml2pdf
 
 # http://127.0.0.1:8000/api/manual_calls_report/?start_date=2024-08-01&end_date=2025-01-02&format=json&clients=Zitro-LLC&dial_status=Not%20Connected
-
 
 class ManualCallsReportView(APIView):
     def get(self, request):
@@ -93,6 +93,17 @@ class ManualCallsReportView(APIView):
             elif dial_status and dial_status.strip() == "Not Connected":
                 queryset = queryset.exclude(dial_status="Answer")
 
+            export = request.GET.get('export', '0') == '1'
+            # If export=1, skip pagination and export all data
+            if export:
+                export_file = request.GET.get('export_file')
+                if(export_file == 'pdf'):
+                    return export_to_pdf_xhtml2pdf(queryset , "manual_calls_report" ,"Manual Calls Report.")
+                elif (export_file == 'csv'):
+                    return export_to_csv(queryset , "manual_calls_report")
+                else:
+                    return JsonResponse({"error": "Invalid export file format."}, status=400)
+            
             paginator = Paginator(queryset, page_size)  # `page_size` is the number of items per page
             page_obj = paginator.get_page(page_number)  # `page_number` is the current page number
             # Results for the current page
@@ -127,7 +138,7 @@ class ManualCallsReportView(APIView):
                             }, status=200)
         else:
             return Response({"error": "Start and end dates are required"}, status=400)
-         
+
 def get_campaigns(request):
     # Base query filtering by client and active status
     res_campaigns_query = VirtualQueue.objects.filter(

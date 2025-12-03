@@ -71,7 +71,8 @@ class RegisterIVRDropView(APIView):
             ).order_by('time_id')
 
             if selectedQueue:
-                queryset = queryset.filter(queue__in=data['campaigns'])
+                queryset = queryset.filter(Q(queue__in=data['campaigns']) | Q(queue__isnull=True))
+                #queryset = queryset.filter(queue__in=data['campaigns'])
             
             # Apply pagination
             paginator = Paginator(queryset, page_size)  # `page_size` is the number of items per page

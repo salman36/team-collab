@@ -13,6 +13,7 @@ import json
 from collections import defaultdict
 from django.db import connections
 from django.db.models.functions import Cast 
+from .utils import export_to_csv ,export_to_pdf_xhtml2pdf
 
 #http://127.0.0.1:8000/api/leads_report/?start_date=2024-09-01&end_date=2025-01-09&format=json&clients=Zitro-LLC&queue=IA-English&page_size=22&report_type=upload&lead_id=3
 
@@ -60,7 +61,6 @@ class LeadsReportView(APIView):
         form_name = data['form_name']
         formFieldsArray = getCampaignFields(form_name)
         formFieldsArray = json.loads(formFieldsArray.content)
-
         selectedFields = formFieldsArray['select_fields']
 
         # Ensure the range is within 200 days
@@ -74,7 +74,6 @@ class LeadsReportView(APIView):
 
             """
             Fetch leads from a dynamic database using the same query logic.
-
             :param new_database_name: The name of the database to connect dynamically.
             :param start_timestamp: Start timestamp for filtering.
             :param end_timestamp: End timestamp for filtering.
@@ -118,6 +117,18 @@ class LeadsReportView(APIView):
             if call_type:
                 queryset = queryset.filter(call_type=call_type)
 
+            export = request.GET.get('export', '0') == '1'
+            # If export=1, skip pagination and export all data
+            if export:
+                export_file = request.GET.get('export_file')
+                #dataExport = queryset.values(*selectedFields)
+                if(export_file == 'pdf'):
+                    return export_to_pdf_xhtml2pdf(queryset , "lead_report" ,"Lead Report.")
+                elif (export_file == 'csv'):
+                    return export_to_csv(queryset , "lead_report")
+                else:
+                    return JsonResponse({"error": "Invalid export file format."}, status=400)
+                
             paginator = Paginator(queryset, page_size)
             page_obj = paginator.get_page(page_number)
 
